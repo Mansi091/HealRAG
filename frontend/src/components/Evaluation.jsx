@@ -1,23 +1,26 @@
 import { useState, useEffect } from 'react'
+import { Alert, Badge, Button, Paper } from '@mantine/core'
 import { getEvaluation, runEvaluation } from '../api.js'
 import styles from './Evaluation.module.css'
 
 const METRICS = [
-  { key: 'context_precision', label: 'Context Precision', icon: '🔍' },
-  { key: 'context_recall', label: 'Context Recall', icon: '📚' },
-  { key: 'faithfulness', label: 'Faithfulness', icon: '🎯' },
-  { key: 'answer_relevancy', label: 'Answer Relevancy', icon: '💡' },
+  { key: 'context_precision', label: 'Context Precision', icon: '01' },
+  { key: 'context_recall', label: 'Context Recall', icon: '02' },
+  { key: 'faithfulness', label: 'Faithfulness', icon: '03' },
+  { key: 'answer_relevancy', label: 'Answer Relevancy', icon: '04' },
 ]
 
 export default function Evaluation() {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [running, setRunning] = useState(false)
+  const [error, setError] = useState('')
 
   const fetchData = async () => {
     setLoading(true)
+    setError('')
     try { setData(await getEvaluation()) }
-    catch (e) { setData({ error: e.message }) }
+    catch (e) { setData({ error: e.message }); setError(e.message) }
     finally { setLoading(false) }
   }
 
@@ -25,12 +28,13 @@ export default function Evaluation() {
 
   const handleRun = async () => {
     setRunning(true)
+    setError('')
     try { await runEvaluation(); await fetchData() }
-    catch (e) { console.error(e) }
+    catch (e) { setError(e.message) }
     finally { setRunning(false) }
   }
 
-  if (loading) return <div className={styles.loading}>Loading evaluation data...</div>
+  if (loading) return <Paper className={styles.loading} withBorder>Loading evaluation data...</Paper>
 
   const baseline = data?.baseline || {}
   const regression = data?.regression_report || {}
@@ -39,10 +43,13 @@ export default function Evaluation() {
   return (
     <div className={styles.container}>
       <div className={styles.header}>
-        <h2 className={styles.title}>Evaluation Metrics</h2>
-        <div className={`${styles.badge} ${isDegraded ? styles.degraded : styles.healthy}`}>
-          {isDegraded ? '⚠️ DEGRADED' : '✅ HEALTHY'}
+        <div>
+          <div className={styles.eyebrow}>QUALITY MONITORING</div>
+          <h2 className={styles.title}>Evaluation metrics</h2>
         </div>
+        <Badge className={styles.badge} color={isDegraded ? 'red' : 'teal'} variant="light">
+          {isDegraded ? 'DEGRADED' : 'HEALTHY'}
+        </Badge>
       </div>
 
       <div className={styles.metricsGrid}>
@@ -51,7 +58,7 @@ export default function Evaluation() {
           const pct = val != null ? Math.round(val * 100) : null
           const degraded = regression.degraded_metrics?.[key]
           return (
-            <div key={key} className={`${styles.metricCard} ${degraded ? styles.metricDegraded : ''}`}>
+            <Paper key={key} className={`${styles.metricCard} ${degraded ? styles.metricDegraded : ''}`} withBorder>
               <div className={styles.metricIcon}>{icon}</div>
               <div className={styles.metricLabel}>{label}</div>
               <div className={styles.metricValue}>{pct != null ? `${pct}%` : 'N/A'}</div>
@@ -63,28 +70,32 @@ export default function Evaluation() {
                   <div className={styles.fill} style={{ width: `${pct}%` }} />
                 </div>
               )}
-            </div>
+            </Paper>
           )
         })}
       </div>
 
       {regression.summary && (
-        <div className={`${styles.summaryBox} ${isDegraded ? styles.summaryDegraded : styles.summaryOk}`}>
+        <Paper className={`${styles.summaryBox} ${isDegraded ? styles.summaryDegraded : styles.summaryOk}`} withBorder>
           {regression.summary}
-        </div>
+        </Paper>
       )}
 
       <div className={styles.actions}>
-        <button className={styles.runBtn} onClick={handleRun} disabled={running}>
-          {running ? 'Running Evaluation...' : '▶ Run RAGAS Evaluation'}
-        </button>
-        <button className={styles.refreshBtn} onClick={fetchData}>🔄 Refresh</button>
+        <Button className={styles.runBtn} color="teal" onClick={handleRun} loading={running}>
+          Run RAGAS evaluation
+        </Button>
+        <Button className={styles.refreshBtn} variant="default" onClick={fetchData} loading={loading}>
+          Refresh
+        </Button>
       </div>
 
+      {error && <Alert className={styles.error} color="red" variant="light" title="Evaluation could not be completed">{error}</Alert>}
+
       {!data?.baseline && (
-        <div className={styles.noBaseline}>
+        <Paper className={styles.noBaseline} withBorder>
           No baseline established yet. Run an evaluation to create one.
-        </div>
+        </Paper>
       )}
     </div>
   )

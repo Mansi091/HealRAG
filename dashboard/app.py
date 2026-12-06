@@ -5,10 +5,10 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 import uvicorn
 
-from health.health_checker import health_checker
-from evaluation.baseline import baseline_manager
-from evaluation.regression import regression_detector
-from evidence.evidence_logger import evidence_logger
+from core.health.health_checker import health_checker
+from core.evaluation.baseline import baseline_manager
+from core.evaluation.regression import regression_detector
+from core.evidence.evidence_logger import evidence_logger
 
 app = FastAPI(title="HealRAG Dashboard")
 

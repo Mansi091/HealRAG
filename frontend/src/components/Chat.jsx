@@ -1,109 +1,198 @@
-import { useState, useRef, useEffect } from 'react'
-import { queryHealRAG, triggerIngest } from '../api.js'
+import { useEffect, useRef, useState } from 'react'
+import { Badge, Button, Paper, Text, Textarea } from '@mantine/core'
+import { queryHealRAG, uploadDocuments } from '../api.js'
 import styles from './Chat.module.css'
 
+const SUGGESTIONS = [
+  'Summarize my documents',
+  'What failure modes affect RAG?',
+]
+
+function ArrowIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M5 12h14M13 6l6 6-6 6" />
+    </svg>
+  )
+}
+
 export default function Chat() {
-  const [messages, setMessages] = useState([
-    { role: 'assistant', text: 'Hello! I am HealRAG — a self-healing AI assistant. Ask me anything about your indexed documents.' }
-  ])
+  const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
-  const [lastMeta, setLastMeta] = useState(null)
+  const [activity, setActivity] = useState('')
   const bottomRef = useRef(null)
+  const fileInputRef = useRef(null)
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages])
+  }, [messages, loading])
 
-  const send = async () => {
-    const q = input.trim()
-    if (!q || loading) return
+  const send = async (prompt = input) => {
+    const question = prompt.trim()
+    if (!question || loading) return
+
     setInput('')
-    setMessages(prev => [...prev, { role: 'user', text: q }])
+    setMessages(prev => [...prev, { role: 'user', text: question }])
     setLoading(true)
+    setActivity('Searching documents')
     try {
-      const data = await queryHealRAG(q)
-      setLastMeta(data)
+      const data = await queryHealRAG(question)
       setMessages(prev => [...prev, { role: 'assistant', text: data.answer, meta: data }])
     } catch (err) {
-      setMessages(prev => [...prev, { role: 'assistant', text: `Error: ${err.message}` }])
+      setMessages(prev => [...prev, { role: 'assistant', text: `Could not complete the request. ${err.message}` }])
     } finally {
       setLoading(false)
+      setActivity('')
     }
   }
 
-  const handleKey = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }
+  const handleKey = event => {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault()
+      send()
+    }
+  }
 
-  const handleIngest = async () => {
+  const handleUpload = async event => {
+    const fileInput = event.currentTarget
+    const files = Array.from(fileInput.files || [])
+    if (files.length === 0 || loading) return
+
     setLoading(true)
+    setActivity(`Uploading ${files.length} document${files.length === 1 ? '' : 's'}`)
     try {
-      const res = await triggerIngest()
-      setMessages(prev => [...prev, { role: 'assistant', text: `✅ Ingestion complete. Indexed ${res.chunks_indexed || 0} chunks from ${res.documents_loaded || 0} documents.` }])
+      const result = await uploadDocuments(files)
+      const filenames = result.uploaded_files.join(', ')
+      setMessages(prev => [
+        ...prev,
+        { role: 'assistant', text: `Added ${filenames}. Indexed ${result.chunks_indexed || 0} chunks.` },
+      ])
     } catch (err) {
-      setMessages(prev => [...prev, { role: 'assistant', text: `Ingestion error: ${err.message}` }])
+      setMessages(prev => [...prev, { role: 'assistant', text: `Upload failed. ${err.message}` }])
     } finally {
       setLoading(false)
+      setActivity('')
+      fileInput.value = ''
     }
   }
 
   return (
-    <div className={styles.container}>
-      <div className={styles.toolbar}>
-        <span className={styles.toolbarTitle}>💬 Chat</span>
-        <button className={styles.ingestBtn} onClick={handleIngest} disabled={loading}>
-          📥 Ingest Documents
-        </button>
+    <div className={styles.layout}>
+      <div className={styles.pageIntro}>
+        <div>
+          <h1 className={styles.pageTitle}>Ask your documents</h1>
+          <p className={styles.pageDescription}>Upload PDF, TXT, or MD files to get started.</p>
+        </div>
+        <input
+          ref={fileInputRef}
+          className={styles.fileInput}
+          type="file"
+          accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown"
+          multiple
+          onChange={handleUpload}
+          aria-label="Upload PDF, TXT, or Markdown documents"
+        />
+        <Button
+          className={styles.ingestBtn}
+          variant="default"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={loading}
+        >
+          Upload documents
+        </Button>
       </div>
 
-      <div className={styles.messages}>
-        {messages.map((msg, i) => (
-          <div key={i} className={`${styles.msg} ${styles[msg.role]}`}>
-            <div className={styles.bubble}>{msg.text}</div>
-            {msg.meta && (
-              <div className={styles.metaRow}>
-                {msg.meta.sources?.length > 0 && (
-                  <div className={styles.sources}>
-                    <span className={styles.metaLabel}>📄 Sources:</span>
-                    {msg.meta.sources.map((s, j) => (
-                      <span key={j} className={styles.sourceTag}>{s.source} (p.{s.page})</span>
-                    ))}
+      <Paper className={styles.chatCard} radius="md" withBorder>
+        <div className={styles.messages} role="log" aria-live="polite">
+          {messages.length === 0 && (
+            <div className={styles.welcome}>
+              <h2>Start with a question</h2>
+              <div className={styles.suggestions}>
+                {SUGGESTIONS.map(suggestion => (
+                  <Button
+                    key={suggestion}
+                    className={styles.suggestion}
+                    variant="default"
+                    onClick={() => send(suggestion)}
+                    disabled={loading}
+                  >
+                    {suggestion}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {messages.map((message, index) => (
+            <div
+              key={`${message.role}-${index}`}
+              className={`${styles.messageRow} ${message.role === 'user' ? styles.userRow : styles.assistantRow}`}
+            >
+              <div className={styles.messageContent}>
+                <div className={styles.messageLabel}>{message.role === 'user' ? 'You' : 'HealRAG'}</div>
+                <Paper className={`${styles.bubble} ${message.role === 'user' ? styles.userBubble : styles.assistantBubble}`} radius="md">
+                  <Text className={styles.messageText}>{message.text}</Text>
+                </Paper>
+                {message.meta && (
+                  <div className={styles.messageMeta}>
+                    {message.meta.sources?.length > 0 && (
+                      <div className={styles.sourceList}>
+                        {message.meta.sources.map((source, sourceIndex) => (
+                          <Badge key={`${source.source}-${sourceIndex}`} className={styles.sourceBadge} variant="light" color="gray">
+                            {source.source} · p.{source.page}
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
+                    <div className={styles.scoreList}>
+                      <span>Retrieval {((message.meta.retrieval?.relevance_score || 0) * 100).toFixed(0)}%</span>
+                      <span>Grounding {((message.meta.grounding?.score || 0) * 100).toFixed(0)}%</span>
+                    </div>
                   </div>
                 )}
-                <div className={styles.scores}>
-                  <span className={styles.score}>🔍 Retrieval: {(msg.meta.retrieval?.relevance_score * 100 || 0).toFixed(0)}%</span>
-                  <span className={styles.score}>🎯 Grounding: {(msg.meta.grounding?.score * 100 || 0).toFixed(0)}%</span>
-                  {msg.meta.healing?.triggered && (
-                    <span className={styles.healBadge}>🔧 Healed (×{msg.meta.healing.retry_count})</span>
-                  )}
-                </div>
               </div>
-            )}
-          </div>
-        ))}
-        {loading && (
-          <div className={`${styles.msg} ${styles.assistant}`}>
-            <div className={`${styles.bubble} ${styles.typing}`}>
-              <span /><span /><span />
             </div>
-          </div>
-        )}
-        <div ref={bottomRef} />
-      </div>
+          ))}
 
-      <div className={styles.inputRow}>
-        <textarea
-          className={styles.input}
-          value={input}
-          onChange={e => setInput(e.target.value)}
-          onKeyDown={handleKey}
-          placeholder="Ask a question... (Enter to send)"
-          rows={2}
-          disabled={loading}
-        />
-        <button className={styles.sendBtn} onClick={send} disabled={loading || !input.trim()}>
-          {loading ? '...' : '→'}
-        </button>
-      </div>
+          {loading && (
+            <div className={`${styles.messageRow} ${styles.assistantRow}`}>
+              <Paper className={styles.typingBubble} radius="md">
+                <span className={styles.typingDots}><i /><i /><i /></span>
+                {activity}
+              </Paper>
+            </div>
+          )}
+          <div ref={bottomRef} />
+        </div>
+
+        <div className={styles.composerArea}>
+          <Paper className={styles.composer} radius="md" withBorder>
+            <Textarea
+              className={styles.textareaRoot}
+              classNames={{ input: styles.textarea }}
+              value={input}
+              onChange={event => setInput(event.currentTarget.value)}
+              onKeyDown={handleKey}
+              placeholder="Ask a question..."
+              autosize
+              minRows={1}
+              maxRows={4}
+              disabled={loading}
+              aria-label="Ask a question about your documents"
+            />
+            <Button
+              className={styles.sendBtn}
+              color="teal"
+              aria-label="Send question"
+              onClick={() => send()}
+              disabled={loading || !input.trim()}
+            >
+              <ArrowIcon />
+            </Button>
+          </Paper>
+        </div>
+      </Paper>
     </div>
   )
 }

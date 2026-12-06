@@ -40,6 +40,19 @@ export async function triggerIngest() {
   return res.json()
 }
 
+export async function uploadDocuments(files) {
+  const formData = new FormData()
+  Array.from(files).forEach(file => formData.append('files', file))
+
+  const res = await fetch(`${API_BASE}/documents/upload`, {
+    method: 'POST',
+    body: formData
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.detail || `API error: ${res.statusText}`)
+  return data
+}
+
 export async function triggerRecovery() {
   const res = await fetch(`${API_BASE}/recover`, { method: 'POST' })
   if (!res.ok) throw new Error(`API error: ${res.statusText}`)

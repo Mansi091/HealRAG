@@ -1,38 +1,49 @@
 import { useState, useEffect } from 'react'
+import { Alert, Badge, Button, Paper } from '@mantine/core'
 import { getEvidence } from '../api.js'
 import styles from './Evidence.module.css'
 
-const STATUS_COLOR = { success: '#4ade80', active: '#60a5fa', failed: '#f87171', 'bounded_stop': '#f59e0b' }
+const STATUS_COLOR = { success: 'teal', active: 'blue', failed: 'red', bounded_stop: 'yellow' }
 
 export default function Evidence() {
   const [events, setEvents] = useState([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
   const fetchEvents = async () => {
     setLoading(true)
+    setError('')
     try {
       const data = await getEvidence(50)
       setEvents(data.events || [])
-    } catch (e) { setEvents([]) }
+    } catch (e) { setEvents([]); setError(e.message) }
     finally { setLoading(false) }
   }
 
   useEffect(() => { fetchEvents() }, [])
 
-  if (loading) return <div className={styles.loading}>Loading evidence journal...</div>
+  if (loading) return <Paper className={styles.loading} withBorder>Loading evidence journal...</Paper>
 
   return (
     <div className={styles.container}>
       <div className={styles.header}>
-        <h2 className={styles.title}>Healing Evidence Journal</h2>
-        <div className={styles.count}>{events.length} events</div>
+        <div>
+          <div className={styles.eyebrow}>SYSTEM ACTIVITY</div>
+          <h2 className={styles.title}>Healing evidence</h2>
+        </div>
+        <Badge className={styles.count} color="gray" variant="light">{events.length} events</Badge>
       </div>
-      <button className={styles.refreshBtn} onClick={fetchEvents}>🔄 Refresh</button>
+      <Button className={styles.refreshBtn} variant="default" onClick={fetchEvents} loading={loading}>Refresh journal</Button>
 
+      {error && <Alert className={styles.error} color="red" variant="light" title="Evidence could not be loaded">{error}</Alert>}
       {events.length === 0 ? (
-        <div className={styles.empty}>No healing events recorded yet. Events appear when self-healing is triggered.</div>
+        <Paper className={styles.empty} withBorder>
+          <span className={styles.emptyIcon}>✳</span>
+          <strong>No healing events yet</strong>
+          <span>Events will appear here when the system detects and recovers from an issue.</span>
+        </Paper>
       ) : (
-        <div className={styles.tableWrap}>
+        <Paper className={styles.tableWrap} withBorder>
           <table className={styles.table}>
             <thead>
               <tr>
@@ -54,12 +65,16 @@ export default function Evidence() {
                   <td>{e.action}</td>
                   <td className={styles.center}>#{e.attempt}</td>
                   <td className={styles.result}>{e.result?.slice(0, 25)}</td>
-                  <td><span className={styles.statusDot} style={{ color: STATUS_COLOR[e.status] || '#94a3b8' }}>● {e.status}</span></td>
+                  <td>
+                    <Badge className={styles.statusBadge} color={STATUS_COLOR[e.status] || 'gray'} variant="light">
+                      {e.status}
+                    </Badge>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
+        </Paper>
       )}
     </div>
   )

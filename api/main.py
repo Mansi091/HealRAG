@@ -1,11 +1,15 @@
 import logging
+import os
+import tempfile
+from pathlib import Path
 from typing import Dict, Any, Optional, List
-from fastapi import FastAPI, HTTPException, BackgroundTasks
+from fastapi import FastAPI, HTTPException, BackgroundTasks, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 import structlog
 
+from config import settings
 from core.graph.workflow import run_healrag_pipeline
 from core.caching.redis_cache import redis_cache
 from core.ingestion.indexer import index_documents
@@ -17,6 +21,10 @@ from core.healing.recovery import system_recovery
 from core.evidence.evidence_logger import evidence_logger
 
 logger = structlog.get_logger(__name__)
+
+MAX_UPLOAD_FILES = 10
+MAX_UPLOAD_SIZE = 20 * 1024 * 1024
+ALLOWED_DOCUMENT_EXTENSIONS = {".pdf", ".txt", ".md"}
 
 app = FastAPI(
     title="HealRAG API",
@@ -93,6 +101,112 @@ def trigger_ingestion():
     except Exception as e:
         logger.error(f"Error during ingestion: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/documents/upload")
+def upload_documents(files: List[UploadFile] = File(...)):
+    """Stores supported documents and indexes them for immediate use."""
+    if not files:
+        raise HTTPException(status_code=400, detail="Select at least one document to upload.")
+    if len(files) > MAX_UPLOAD_FILES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Upload at most {MAX_UPLOAD_FILES} files at a time.",
+        )
+
+    documents_dir = Path(settings.DOCS_DIR)
+    validated_files = []
+    seen_names = set()
+
+    for uploaded_file in files:
+        original_name = uploaded_file.filename or ""
+        filename = os.path.basename(original_name.replace("\\", "/"))
+        extension = Path(filename).suffix.lower()
+
+        if not filename or filename in {".", ".."}:
+            raise HTTPException(status_code=400, detail="Each upload must have a filename.")
+        if extension not in ALLOWED_DOCUMENT_EXTENSIONS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported file type for '{filename}'. Upload PDF, TXT, or MD files.",
+            )
+        if filename in seen_names:
+            raise HTTPException(status_code=400, detail=f"'{filename}' was selected more than once.")
+        if (documents_dir / filename).exists():
+            raise HTTPException(
+                status_code=409,
+                detail=f"'{filename}' already exists in the document library.",
+            )
+
+        seen_names.add(filename)
+        validated_files.append((uploaded_file, filename))
+
+    staged_files = []
+    stored_files = []
+    try:
+        documents_dir.mkdir(parents=True, exist_ok=True)
+
+        for uploaded_file, filename in validated_files:
+            descriptor, temporary_name = tempfile.mkstemp(
+                prefix=".healrag-upload-",
+                suffix=".tmp",
+                dir=documents_dir,
+            )
+            temporary_path = Path(temporary_name)
+            staged_files.append((temporary_path, documents_dir / filename, filename))
+
+            total_size = 0
+            with os.fdopen(descriptor, "wb") as temporary_file:
+                while True:
+                    chunk = uploaded_file.file.read(64 * 1024)
+                    if not chunk:
+                        break
+                    total_size += len(chunk)
+                    if total_size > MAX_UPLOAD_SIZE:
+                        raise HTTPException(
+                            status_code=413,
+                            detail=f"'{filename}' exceeds the 20 MB per-file upload limit.",
+                        )
+                    temporary_file.write(chunk)
+
+            if total_size == 0:
+                raise HTTPException(status_code=400, detail=f"'{filename}' is empty.")
+
+        for _, destination, filename in staged_files:
+            if destination.exists():
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"'{filename}' already exists in the document library.",
+                )
+
+        for temporary_path, destination, _ in staged_files:
+            os.replace(temporary_path, destination)
+            stored_files.append(destination)
+    except HTTPException:
+        for temporary_path, _, _ in staged_files:
+            temporary_path.unlink(missing_ok=True)
+        for destination in stored_files:
+            destination.unlink(missing_ok=True)
+        raise
+    except OSError as exc:
+        for temporary_path, _, _ in staged_files:
+            temporary_path.unlink(missing_ok=True)
+        for destination in stored_files:
+            destination.unlink(missing_ok=True)
+        logger.exception("document_upload_storage_failed", error=str(exc))
+        raise HTTPException(status_code=500, detail="Could not store uploaded documents.") from exc
+
+    filenames = [filename for _, filename in validated_files]
+    try:
+        result = index_documents(docs_dir=str(documents_dir))
+    except Exception as exc:
+        logger.exception("document_upload_indexing_failed", error=str(exc))
+        raise HTTPException(
+            status_code=500,
+            detail="Documents were uploaded, but indexing failed. Retry indexing from the document library.",
+        ) from exc
+
+    return {**result, "uploaded_files": filenames}
 
 
 @app.post("/evaluate")

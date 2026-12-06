@@ -1,0 +1,2 @@
+{"timestamp": "2026-12-06T18:04:42.233642Z", "query": "hello", "failure_type": "poor_retrieval", "action": "query_rewrite", "attempt": 1, "result": "retry_initiated", "status": "active"}
+{"timestamp": "2026-12-06T18:04:46.844177Z", "query": "hello", "failure_type": "poor_retrieval", "action": "query_rewrite", "attempt": 2, "result": "max_retries_reached", "status": "bounded_stop"}

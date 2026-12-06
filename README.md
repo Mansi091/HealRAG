@@ -172,17 +172,25 @@ RAGAS_THRESHOLD=0.7
 
 ## 📥 Document Ingestion
 
-Drop your `.pdf`, `.txt`, or `.md` files into `data/documents/` then:
+Upload PDF, TXT, or Markdown documents from the frontend. Uploads are stored in
+`data/documents/` and indexed automatically. Up to 10 files can be uploaded at
+once, with a 20 MB limit per file.
+
+You can also drop files into `data/documents/` manually, then:
 
 ```bash
 python app.py --ingest
 ```
 
-Or via API:
+Or upload one or more files through the API:
 
 ```bash
-curl -X POST http://localhost:8000/ingest
+curl -X POST http://localhost:8000/documents/upload \
+  -F "files=@./report.pdf" \
+  -F "files=@./notes.md"
 ```
+
+`POST /ingest` remains available to re-index files already in `data/documents/`.
 
 ---
 
@@ -202,7 +210,7 @@ API docs: http://localhost:8000/docs
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 # Opens at http://localhost:3000
 ```
@@ -264,6 +272,39 @@ docker compose up --build
 | FastAPI | http://localhost:8000 |
 | Dashboard | http://localhost:8501 |
 | React UI | http://localhost:3000 |
+
+---
+
+## ⚙️ CI/CD and GitHub Container Registry
+
+GitHub Actions runs on pull requests and pushes to `rag-pipeline`. It builds the
+frontend and backend test image, then runs the Python test suite. On a successful
+push to `rag-pipeline` or a `v*` tag, it publishes these images to GHCR:
+
+- `ghcr.io/mansi091/healrag-app`
+- `ghcr.io/mansi091/healrag-frontend`
+
+The default branch also receives the `latest` tag; every build gets a
+`sha-<commit>` tag. No API key is needed for CI tests or image publishing.
+
+To run the published images with Docker Compose, set these values in `.env`:
+
+```env
+HEALRAG_APP_IMAGE=ghcr.io/mansi091/healrag-app:latest
+HEALRAG_FRONTEND_IMAGE=ghcr.io/mansi091/healrag-frontend:latest
+```
+
+Then pull and start them:
+
+```bash
+docker compose pull
+docker compose up -d --no-build
+```
+
+GHCR packages may be private by default. Make them public in GitHub Packages for
+unauthenticated pulls, or authenticate to `ghcr.io` on the deployment machine.
+Local development continues to build the `healrag-app:local` and
+`healrag-frontend:local` images.
 
 ---
 
@@ -332,6 +373,8 @@ User question → Retrieve documents
 | `RELEVANCE_THRESHOLD` | `0.5` | Min relevance score |
 | `GROUNDING_THRESHOLD` | `0.7` | Min grounding score |
 | `RAGAS_THRESHOLD` | `0.7` | Min RAGAS quality score |
+| `HEALRAG_APP_IMAGE` | `healrag-app:local` | Backend image to build or pull |
+| `HEALRAG_FRONTEND_IMAGE` | `healrag-frontend:local` | Frontend image to build or pull |
 
 ---
 

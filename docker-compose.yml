@@ -9,6 +9,7 @@ services:
     restart: unless-stopped
 
   api:
+    image: ${HEALRAG_APP_IMAGE:-healrag-app:local}
     build:
       context: .
       dockerfile: Dockerfile
@@ -26,17 +27,18 @@ services:
       - ./evidence:/app/evidence
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
       interval: 30s
       timeout: 10s
       retries: 3
 
   dashboard:
+    image: ${HEALRAG_APP_IMAGE:-healrag-app:local}
     build:
       context: .
       dockerfile: Dockerfile
     container_name: healrag-dashboard
-    command: ["python", "dashboard/app.py"]
+    command: ["python", "-m", "dashboard.app"]
     ports:
       - "8501:8501"
     env_file:
@@ -49,6 +51,7 @@ services:
     restart: unless-stopped
 
   frontend:
+    image: ${HEALRAG_FRONTEND_IMAGE:-healrag-frontend:local}
     build:
       context: ./frontend
       dockerfile: Dockerfile
